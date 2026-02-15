@@ -65,5 +65,11 @@ This will automatically build the vector index and start the API server.
 - **Customization**: You can modify agents, prompts, and RAG pipeline in the `app/` directory.
 
 ---
+### Things to implement next / To improve on 
 
+- Stream the response from LLM as it generates the token so users wont feel stuck
+- Work on UI to make it feel asthetic
+- Add Web Search abilities to recommendation agent to get latest movies information.
+
+---
 For troubleshooting, see logs or check Docker output. For advanced usage, refer to the codebase and design doc.
