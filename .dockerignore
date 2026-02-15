@@ -1,0 +1,14 @@
+# Python .dockerignore
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.db
+*.sqlite3
+*.log
+*.egg-info/
+.env
+*.env
+.cache/
+logs/
+data/chroma_db/

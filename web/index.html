@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Recommendation Agent</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ink: '#0f172a',
+            cloud: '#f8fafc',
+            accent: '#0f766e',
+            accentSoft: '#99f6e4'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      background: radial-gradient(circle at top right, #ccfbf1, transparent 45%),
+                  radial-gradient(circle at bottom left, #bfdbfe, transparent 45%),
+                  #f8fafc;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-ink">
+  <main class="mx-auto flex h-screen w-full max-w-5xl flex-col px-4 py-8 md:px-8">
+    <header class="mb-6 rounded-3xl border border-white/60 bg-white/70 p-6 shadow-lg backdrop-blur">
+      <div>
+        <p class="text-xs uppercase tracking-[0.2em] text-slate-500"> Movie Assistant</p>
+        <h1 class="mt-2 text-2xl font-semibold md:text-3xl">Discover what to watch next</h1>
+        <p class="mt-2 text-sm text-slate-600">Tell me your mood, genre, or favorite movie and I will personalize recommendations.</p>
+      </div>
+    </header>
+
+    <section class="flex min-h-0 flex-1 overflow-hidden rounded-3xl border border-white/60 bg-white/80 shadow-xl backdrop-blur">
+      <aside class="flex w-48 shrink-0 flex-col border-r border-slate-200/70 bg-white/70 p-3 md:w-64 md:p-4">
+        <button
+          type="button"
+          id="newChatBtn"
+          class="mb-3 rounded-xl bg-ink px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+        >
+          + New Chat
+        </button>
+        <div id="sessionList" class="min-h-0 flex-1 space-y-2 overflow-y-auto"></div>
+      </aside>
+
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div id="chat" class="flex-1 space-y-4 overflow-y-auto p-5 md:p-6"></div>
+
+        <div class="border-t border-slate-200/70 bg-white/80 p-4 md:p-5">
+          <form id="chatForm" class="flex items-end gap-3">
+            <textarea
+              id="message"
+              rows="1"
+              placeholder="Ask for a recommendation..."
+              class="max-h-36 min-h-[48px] flex-1 resize-y rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accentSoft"
+            ></textarea>
+            <button
+              type="submit"
+              class="rounded-2xl bg-ink px-5 py-3 text-sm font-medium text-white transition hover:bg-slate-800"
+            >
+              Send
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const chatEl = document.getElementById('chat');
+    const formEl = document.getElementById('chatForm');
+    const messageEl = document.getElementById('message');
+    const sessionListEl = document.getElementById('sessionList');
+    const newChatBtnEl = document.getElementById('newChatBtn');
+
+    const SESSION_ID_KEY = 'movie_agent_session_id';
+    const SESSION_LIST_KEY = 'movie_agent_sessions';
+    const TRANSCRIPTS_KEY = 'movie_agent_transcripts';
+    const GREETING = 'Hi. Share your taste and I will suggest movies tailored to you.';
+
+    // Keep session UI state in memory only. Nothing persists in browser storage.
+    let sessionId = null;
+    let sessions = [];
+    let transcripts = {};
+    let currentMessages = [];
+
+    const escapeHtml = (value) =>
+      value
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+
+    const formatAssistantText = (value) => {
+      const escaped = escapeHtml(value);
+      const withBold = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+      return withBold.replace(/\n/g, '<br>');
+    };
+
+    const persistCurrentTranscript = () => {
+      if (!sessionId) return;
+      transcripts[sessionId] = [...currentMessages];
+    };
+
+    const getNextChatLabel = () => {
+      const labels = sessions
+        .map((item) => item.label || '')
+        .map((label) => {
+          const match = label.match(/^Chat (\d+)$/);
+          return match ? Number(match[1]) : 0;
+        });
+      const nextId = (labels.length ? Math.max(...labels) : 0) + 1;
+      return `Chat ${nextId}`;
+    };
+
+    const upsertSession = (id, { touch = true } = {}) => {
+      if (!id) return;
+      const existing = sessions.find((entry) => entry.id === id);
+      if (!existing) {
+        const now = Date.now();
+        sessions.push({
+          id,
+          label: getNextChatLabel(),
+          created_at: now,
+          last_used_at: now,
+        });
+      } else if (touch) {
+        existing.last_used_at = Date.now();
+      }
+      renderSessionList();
+    };
+
+    const renderSessionList = () => {
+      sessionListEl.innerHTML = '';
+
+      const draftBtn = document.createElement('button');
+      draftBtn.type = 'button';
+      draftBtn.className = sessionId
+        ? 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50'
+        : 'w-full rounded-xl border border-ink bg-slate-100 px-3 py-2 text-left text-sm font-semibold text-ink';
+      draftBtn.textContent = 'Current New Chat';
+      draftBtn.addEventListener('click', () => switchToSession(null));
+      sessionListEl.appendChild(draftBtn);
+
+      const orderedSessions = [...sessions].sort((a, b) => {
+        const aTime = a.last_used_at || a.created_at || 0;
+        const bTime = b.last_used_at || b.created_at || 0;
+        return bTime - aTime;
+      });
+
+      orderedSessions.forEach((entry) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = entry.id === sessionId
+          ? 'w-full rounded-xl border border-ink bg-slate-100 px-3 py-2 text-left text-sm font-semibold text-ink'
+          : 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-50';
+        item.textContent = entry.label;
+        item.addEventListener('click', () => switchToSession(entry.id));
+        sessionListEl.appendChild(item);
+      });
+    };
+
+    const renderMessages = () => {
+      chatEl.innerHTML = '';
+      currentMessages.forEach(({ text, role }) => {
+        appendMessage(text, role, { persist: false });
+      });
+      chatEl.scrollTop = chatEl.scrollHeight;
+    };
+
+    const resetToNewChat = () => {
+      sessionId = null;
+      currentMessages = [{ role: 'assistant', text: GREETING }];
+      renderSessionList();
+      renderMessages();
+    };
+
+    const switchToSession = (nextSessionId) => {
+      if (!nextSessionId) {
+        resetToNewChat();
+        return;
+      }
+
+      sessionId = nextSessionId;
+      currentMessages = Array.isArray(transcripts[sessionId]) ? [...transcripts[sessionId]] : [];
+      if (!currentMessages.length) {
+        currentMessages = [{ role: 'assistant', text: GREETING }];
+      }
+      renderSessionList();
+      renderMessages();
+      persistCurrentTranscript();
+    };
+
+    const appendMessage = (text, role = 'assistant', { persist = true } = {}) => {
+      const wrapper = document.createElement('div');
+      wrapper.className = role === 'user' ? 'flex justify-end' : 'flex justify-start';
+
+      const bubble = document.createElement('div');
+      bubble.className = role === 'user'
+        ? 'max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-ink px-4 py-3 text-sm leading-relaxed text-white shadow'
+        : 'max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-md bg-slate-100 px-4 py-3 text-sm leading-relaxed text-slate-800 shadow-sm';
+      if (role === 'assistant') {
+        bubble.innerHTML = formatAssistantText(text);
+      } else {
+        bubble.textContent = text;
+      }
+
+      wrapper.appendChild(bubble);
+      chatEl.appendChild(wrapper);
+      chatEl.scrollTop = chatEl.scrollHeight;
+
+      if (persist) {
+        currentMessages.push({ role, text });
+        persistCurrentTranscript();
+      }
+    };
+
+    // Remove any previously persisted data from earlier app versions.
+    localStorage.removeItem(SESSION_ID_KEY);
+    localStorage.removeItem(SESSION_LIST_KEY);
+    localStorage.removeItem(TRANSCRIPTS_KEY);
+
+    renderSessionList();
+    switchToSession(sessionId);
+
+    newChatBtnEl.addEventListener('click', () => {
+      resetToNewChat();
+    });
+
+    messageEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        formEl.requestSubmit();
+      }
+    });
+
+    formEl.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const message = messageEl.value.trim();
+      if (!message) return;
+
+      appendMessage(message, 'user');
+      messageEl.value = '';
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, session_id: sessionId })
+        });
+
+        if (!res.ok) {
+          appendMessage('Request failed. Please try again in a moment.');
+          return;
+        }
+
+        const data = await res.json();
+        const previousSessionId = sessionId;
+        sessionId = data.session_id;
+        if (!previousSessionId) {
+          upsertSession(sessionId);
+          persistCurrentTranscript();
+        } else {
+          upsertSession(sessionId);
+        }
+
+        appendMessage(data.response || 'I could not generate a response.');
+      } catch (_err) {
+        appendMessage('Unable to reach server. Check that FastAPI is running.');
+      }
+    });
+  </script>
+</body>
+</html>

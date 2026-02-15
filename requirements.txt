@@ -1,0 +1,10 @@
+langchain
+langgraph
+langchain-openai
+langchain-chroma
+pandas
+fastapi
+uvicorn
+
+# Install project
+-e .

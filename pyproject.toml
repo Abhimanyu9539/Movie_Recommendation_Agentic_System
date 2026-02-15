@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "movie-recommendation-agentic-system"
+version = "0.1.0"
+description = "Movie recommendation agentic system"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "langchain",
+    "langgraph",
+    "langchain-openai",
+    "langchain-chroma",
+    "pandas",
+    "fastapi",
+    "uvicorn",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
